@@ -35,6 +35,7 @@ canvas.svg-overlay { position:absolute; top:0; left:0; pointer-events:none; z-in
 .node { position:absolute; min-width:180px; background:var(--surface); border:2px solid var(--border); border-radius:12px; padding:0; cursor:move; z-index:2; transition:border-color 0.2s, box-shadow 0.2s; }
 .node:hover, .node.selected { border-color:var(--accent); box-shadow:0 0 16px rgba(255,107,53,0.2); }
 .node-header { padding:10px 14px; border-radius:10px 10px 0 0; font-size:0.8rem; font-weight:700; display:flex; align-items:center; gap:6px; }
+.node-header.speak { background:rgba(255,107,53,0.2); color:var(--accent); }
 .node-header.menu { background:rgba(255,107,53,0.2); color:var(--accent); }
 .node-header.play { background:rgba(46,204,113,0.2); color:var(--success); }
 .node-header.hangup { background:rgba(231,76,60,0.2); color:var(--danger); }
@@ -134,6 +135,7 @@ canvas.svg-overlay { position:absolute; top:0; left:0; pointer-events:none; z-in
 <div class="sidebar">
   <h2>📞 IVR Builder</h2>
   <div class="palette">
+    <div class="palette-item" draggable="true" data-type="speak" ondragstart="dragStart(event)"><span class="icon">🗣️</span> Speak/Say</div>
     <div class="palette-item" draggable="true" data-type="menu" ondragstart="dragStart(event)"><span class="icon">🔢</span> Menu</div>
     <div class="palette-item" draggable="true" data-type="play" ondragstart="dragStart(event)"><span class="icon">🔊</span> Play Audio</div>
     <div class="palette-item" draggable="true" data-type="transfer" ondragstart="dragStart(event)"><span class="icon">📞</span> Transfer</div>
@@ -193,6 +195,7 @@ let dragOffX = 0, dragOffY = 0;
 function uid() { return 'n' + (nextId++); }
 
 const TYPE_INFO = {
+  speak:   { icon:'🗣️', label:'Speak/Say', headerClass:'speak', color:'#ff6b35' },
   menu:    { icon:'🔢', label:'Menu', headerClass:'menu', color:'#ff6b35' },
   play:    { icon:'🔊', label:'Play Audio', headerClass:'play', color:'#2ecc71' },
   transfer:{ icon:'📞', label:'Transfer', headerClass:'transfer', color:'#3498db' },
@@ -202,6 +205,7 @@ const TYPE_INFO = {
 
 function defaultConfig(type) {
   switch(type) {
+    case 'speak': return { text: 'Welcome to our IVR system.', language: 'en-IN' };
     case 'menu': return { options: [{digit:'1',label:'Sales',targetId:''},{digit:'2',label:'Support',targetId:''}] };
     case 'play': return { url: 'https://example.com/audio.mp3', loop: 1 };
     case 'transfer': return { number: '+1234567890' };
@@ -311,6 +315,8 @@ function render() {
       bodyHTML = (node.config.options || []).map(o =>
         `<div class="option"><span class="digit">${o.digit}</span> ${o.label || '—'}</div>`
       ).join('');
+    } else if (node.type === 'speak') {
+      bodyHTML = `<div style="font-size:0.7rem;">🗣️ ${(node.config.text || '').slice(0,40)}${(node.config.text||'').length > 40 ? '...' : ''}</div>`;
     } else if (node.type === 'play') {
       bodyHTML = `<div style="font-size:0.7rem;">🔗 ${(node.config.url || '').slice(0,30)}${(node.config.url||'').length > 30 ? '...' : ''}</div>`;
     } else if (node.type === 'transfer' || node.type === 'connect') {
@@ -424,6 +430,20 @@ function renderProps() {
       `;
     });
     html += `<button class="btn btn-sm btn-outline" onclick="addOption('${node.id}')" style="margin-top:6px;">+ Add Option</button>`;
+  } else if (node.type === 'speak') {
+    html += `
+      <label>Speak Text</label>
+      <textarea rows="3" onchange="updateConfig('text',this.value)" placeholder="Text to speak...">${node.config.text || ''}</textarea>
+      <label>Language</label>
+      <select onchange="updateConfig('language',this.value)" style="width:100%;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:0.8rem;outline:none;">
+        <option value="en-IN" ${node.config.language==='en-IN'?'selected':''}>English (India) — en-IN</option>
+        <option value="en-US" ${node.config.language==='en-US'?'selected':''}>English (US) — en-US</option>
+        <option value="es" ${node.config.language==='es'?'selected':''}>Spanish — es</option>
+        <option value="fr-FR" ${node.config.language==='fr-FR'?'selected':''}>French — fr-FR</option>
+        <option value="de-DE" ${node.config.language==='de-DE'?'selected':''}>German — de-DE</option>
+        <option value="ja-JP" ${node.config.language==='ja-JP'?'selected':''}>Japanese — ja-JP</option>
+      </select>
+    `;
   } else if (node.type === 'play') {
     html += `
       <label>Audio URL</label>
@@ -519,6 +539,8 @@ function exportXML() {
     if (!node) return '';
 
     switch(node.type) {
+      case 'speak':
+        return `<Speak language="${node.config.language || 'en-IN'}">${node.config.text || ''}</Speak>\n`;
       case 'menu':
         let xml = '<GetDigits action="' + (node.config.options?.[0]?.digit ? node.config.options[0].digit : '1') + '"';
         if (node.config.options) {
@@ -592,26 +614,30 @@ document.getElementById('canvas').addEventListener('click', canvasClick);
 
 // Add sample flow for demo
 nodes = [
+  createNode('speak', 100, 100),
   createNode('menu', 250, 100),
   createNode('play', 100, 300),
   createNode('transfer', 250, 300),
   createNode('connect', 400, 300),
   createNode('hangup', 550, 300),
 ];
-nodes[0].label = 'Main Menu';
-nodes[0].config.options = [
-  {digit:'1',label:'Hours & Info',targetId:nodes[1].id},
-  {digit:'2',label:'Sales Team',targetId:nodes[2].id},
-  {digit:'3',label:'Support',targetId:nodes[3].id},
-  {digit:'4',label:'Voicemail',targetId:nodes[4].id},
+nodes[0].label = 'Welcome Message';
+nodes[0].config.text = 'Thank you for calling. Press 1 for hours, 2 for sales, 3 for support, or 4 to leave a message.';
+nodes[0].config.language = 'en-IN';
+nodes[1].label = 'Main Menu';
+nodes[1].config.options = [
+  {digit:'1',label:'Hours & Info',targetId:nodes[2].id},
+  {digit:'2',label:'Sales Team',targetId:nodes[3].id},
+  {digit:'3',label:'Support',targetId:nodes[4].id},
+  {digit:'4',label:'Voicemail',targetId:nodes[5].id},
 ];
-nodes[1].label = 'Hours Message';
-nodes[1].config.url = 'https://audio.example.com/hours.mp3';
-nodes[2].label = 'Sales Dept';
-nodes[2].config.number = '+1234567890';
-nodes[3].label = 'Support Line';
-nodes[3].config.number = '+1987654321';
-nodes[3].config.callerId = '+1555000001';
+nodes[2].label = 'Hours Message';
+nodes[2].config.url = 'https://audio.example.com/hours.mp3';
+nodes[3].label = 'Sales Dept';
+nodes[3].config.number = '+1234567890';
+nodes[4].label = 'Support Line';
+nodes[4].config.number = '+1987654321';
+nodes[4].config.callerId = '+1555000001';
 selectNode(nodes[0].id);
 render();
 
